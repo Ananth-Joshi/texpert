@@ -2,9 +2,9 @@
 FROM ubuntu:24.04
 
 # 2. Prevent interactive prompts during build
-ENV DEBIAN_FRONTEND=noninteractive 
+ENV DEBIAN_FRONTEND=noninteractive
 
-# 3. Combined update and install to reduce image layers
+# 3. Install TeX Live + Node dependencies
 RUN apt-get update && apt-get install -y \
     texlive-full \
     texlive-latex-extra \
@@ -16,26 +16,26 @@ RUN apt-get update && apt-get install -y \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# 4. Install Node.js 22 (Current 2026 LTS)
+# 4. Harden TeX input path access (disallow reading arbitrary parent/system files)
+RUN printf "\nopenin_any = p\nopenout_any = p\nshell_escape = f\n" >> /etc/texmf/web2c/texmf.cnf
+
+# 5. Install Node.js 22 LTS
 RUN curl -fsSL https://deb.nodesource.com/setup_22.x | bash - && \
     apt-get install -y nodejs
 
-# 5. Set the working directory
+# 6. Set up unprivileged runtime user and working directory
 WORKDIR /app
+RUN useradd --create-home --shell /bin/bash appuser
 
-# 6. Optimized dependency installation (use 'ci' for faster, consistent builds)
+# 7. Install dependencies and build
 COPY package.json package-lock.json ./
 RUN npm ci
 
-# 7. Copy the rest of the application code
 COPY . .
+RUN npm run build && chown -R appuser:appuser /app
 
-# 8. Build the Next.js application 
-RUN npm run build
+USER appuser
 
-# 9. Expose the port
 EXPOSE 3000
 
-# 10. Start the application
-# Use 'npm run start' to ensure Next.js production optimizations are active
 CMD ["npm", "run", "start"]

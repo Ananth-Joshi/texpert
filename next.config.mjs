@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  serverExternalPackages: ['firebase-admin'],
 };
 
-export default nextConfig; // ✅ This is ESM and works in .mjs files
+export default nextConfig;

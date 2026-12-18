@@ -44,3 +44,8 @@ document.toc
 document.out
 
 .env
+
+.agents
+.agents/*
+
+AGENTS.md

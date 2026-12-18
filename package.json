@@ -4,29 +4,28 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "eslint src",
+    "test": "node --test tests/*.mjs"
   },
   "dependencies": {
-    "@google/generative-ai": "^0.24.1",
+    "@google/genai": "^3.11.1",
     "ace-builds": "^1.43.6",
     "firebase": "^10.12.5",
-    "fs": "^0.0.1-security",
+    "firebase-admin": "^14.7.0",
     "next": "^16.2.2",
-    "node-fetch": "^3.3.2",
     "react": "^19.2.4",
     "react-ace": "^14.0.1",
     "react-dom": "^19.2.4",
     "react-icons": "^5.2.1",
     "tmp": "^0.2.3",
-    "util": "^0.12.5",
     "uuid": "^10.0.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.15",
-    "@types/react": "^18",
-    "@types/react-dom": "^18",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
     "@types/tmp": "^0.2.6",
     "@types/uuid": "^10.0.0",
     "eslint": "^8",

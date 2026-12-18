@@ -1,0 +1,24 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{userId}/{projectId}/{fileName} {
+      allow read, delete: if request.auth != null
+                          && request.auth.uid == userId;
+
+      allow create, update: if request.auth != null
+                            && request.auth.uid == userId
+                            && request.resource != null
+                            && request.resource.size <= 10 * 1024 * 1024
+                            && (
+                              request.resource.contentType.matches('image/.*')
+                              || request.resource.contentType.matches('font/.*')
+                              || fileName.matches('.*\\.(png|jpe?g|gif|webp|svg|bmp|tiff?|ttf|otf|woff2?)$')
+                            );
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

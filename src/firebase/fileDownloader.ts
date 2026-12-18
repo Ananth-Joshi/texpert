@@ -1,28 +1,96 @@
-import { getDownloadURL, listAll, ref } from "firebase/storage"
-import {storage} from '@/firebase/firebaseconfig'
-import path from "path"
-import fetch from 'node-fetch'
-import fs from 'fs'
+import fs from 'fs/promises';
+import { getAdminBucket, hasAdminCredentials } from '@/firebase/admin';
+import { resolveSafeAssetPath } from '@/lib/latexUtils';
 
+interface DownloadProjectAssetsOptions {
+  firebaseFolderPath: string;
+  downloadFolderPath: string;
+  userIdToken?: string;
+}
 
-/*Function to download images from firebase into the server temporary directory before compilation of latex code(to render images in PDF). */
-export async function downloadFilesFromFirebase(firebaseFolderPath: string, downloadFolderPath: string) {
-    const folderRef = ref(storage, firebaseFolderPath);
-    const { items } = await listAll(folderRef);
+interface StorageListResponse {
+  items?: Array<{ name: string }>;
+}
 
-    // Ensure the download folder exists
-    await fs.promises.mkdir(downloadFolderPath, { recursive: true });
+/**
+ * Download project images and fonts into the isolated compile directory.
+ * Uses Firebase Admin Storage when service-account credentials are configured,
+ * or authenticates directly against Firebase Storage REST API with the user's verified token.
+ */
+export async function downloadFilesFromFirebase({
+  firebaseFolderPath,
+  downloadFolderPath,
+  userIdToken,
+}: DownloadProjectAssetsOptions): Promise<string[]> {
+  await fs.mkdir(downloadFolderPath, { recursive: true });
+  const normalizedPrefix = firebaseFolderPath.endsWith('/')
+    ? firebaseFolderPath
+    : `${firebaseFolderPath}/`;
 
-    // Download each file
-    const filePaths = await Promise.all(items.map(async (item) => {
-        const downloadURL = await getDownloadURL(item);
-        const response = await fetch(downloadURL);
-        const arrayBuffer = await response.arrayBuffer();
-        const buffer=Buffer.from(arrayBuffer)
-        const filePath = path.join(downloadFolderPath, item.name);
-        await fs.promises.writeFile(filePath, buffer);
-        return filePath;
-    }));
+  if (hasAdminCredentials()) {
+    const bucket = getAdminBucket();
+    const [files] = await bucket.getFiles({ prefix: normalizedPrefix });
+    const downloaded: string[] = [];
 
-    return filePaths;
+    for (const file of files) {
+      if (file.name.endsWith('/')) continue;
+      const relativeName = file.name.slice(normalizedPrefix.length);
+      if (!relativeName) continue;
+      const destPath = resolveSafeAssetPath(downloadFolderPath, relativeName);
+      const [buffer] = await file.download();
+      await fs.writeFile(destPath, buffer);
+      downloaded.push(destPath);
+    }
+    return downloaded;
+  }
+
+  const bucketName = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
+  if (!bucketName || !userIdToken) {
+    throw new Error(
+      'Storage download requires Firebase Admin credentials or a verified user token.'
+    );
+  }
+
+  const listUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(
+    bucketName
+  )}/o?prefix=${encodeURIComponent(normalizedPrefix)}`;
+
+  const listRes = await fetch(listUrl, {
+    headers: { Authorization: `Firebase ${userIdToken}` },
+  });
+
+  if (!listRes.ok) {
+    throw new Error(`Failed to list project assets (status ${listRes.status}).`);
+  }
+
+  const listJson = (await listRes.json()) as StorageListResponse;
+  const items = listJson.items ?? [];
+
+  const filePaths = await Promise.all(
+    items.map(async (item) => {
+      const relativeName = item.name.slice(normalizedPrefix.length);
+      if (!relativeName) return null;
+
+      const destPath = resolveSafeAssetPath(downloadFolderPath, relativeName);
+      const mediaUrl = `https://firebasestorage.googleapis.com/v0/b/${encodeURIComponent(
+        bucketName
+      )}/o/${encodeURIComponent(item.name)}?alt=media`;
+
+      const mediaRes = await fetch(mediaUrl, {
+        headers: { Authorization: `Firebase ${userIdToken}` },
+      });
+
+      if (!mediaRes.ok) {
+        throw new Error(
+          `Failed to download asset ${relativeName} (status ${mediaRes.status}).`
+        );
+      }
+
+      const arrayBuffer = await mediaRes.arrayBuffer();
+      await fs.writeFile(destPath, Buffer.from(arrayBuffer));
+      return destPath;
+    })
+  );
+
+  return filePaths.filter((p): p is string => Boolean(p));
 }

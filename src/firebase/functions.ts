@@ -1,58 +1,162 @@
-import { auth, db} from "./firebaseconfig"
-import { collection, doc, getDoc, getDocs, updateDoc } from "firebase/firestore"
+import { auth, db, storage } from './firebaseconfig';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { deleteObject, listAll, ref } from 'firebase/storage';
 
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
-/*Function to fetch list of projects.*/
-export const fetchProjects = async () => {
-    try {
-      const querySnapshot = await getDocs(collection(db,`${auth.currentUser?.uid}`));
-      const projectList: { name: string; createdAt: Date,id:string }[] = [];
-      querySnapshot.forEach((doc) => {
-        const data = doc.data();
-        projectList.push({
-          name: data.name,
-          createdAt: data.createdAt.toDate(), // Convert Firestore timestamp to JavaScript Date
-          id:doc.id
-        });
-      });
-      return projectList;
-    } catch (error) {
-      console.error('Error fetching projects: ', error);
-      throw error;
-    }
+export interface ProjectDetails {
+  id: string;
+  name: string;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toDateSafe(value: unknown): Date {
+  if (value instanceof Timestamp) return value.toDate();
+  if (value && typeof (value as { toDate?: () => Date }).toDate === 'function') {
+    return (value as { toDate: () => Date }).toDate();
+  }
+  if (value instanceof Date) return value;
+  return new Date();
+}
+
+function requireUid(): string {
+  const uid = auth.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Authentication required.');
+  }
+  return uid;
+}
+
+export const fetchProjects = async (): Promise<ProjectSummary[]> => {
+  const uid = requireUid();
+  const q = query(collection(db, 'projects'), where('ownerId', '==', uid));
+  const querySnapshot = await getDocs(q);
+  const projectList: ProjectSummary[] = [];
+
+  querySnapshot.forEach((docSnap) => {
+    const data = docSnap.data();
+    projectList.push({
+      id: docSnap.id,
+      name: (data.name as string) || 'Untitled Project',
+      createdAt: toDateSafe(data.createdAt),
+      updatedAt: toDateSafe(data.updatedAt ?? data.createdAt),
+    });
+  });
+
+  return projectList;
+};
+
+export const createProject = async (name: string): Promise<string> => {
+  const uid = requireUid();
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 120) {
+    throw new Error('Project title must be between 1 and 120 characters.');
+  }
+
+  const now = Timestamp.now();
+  const docRef = await addDoc(collection(db, 'projects'), {
+    name: trimmed,
+    ownerId: uid,
+    content: '',
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  return docRef.id;
+};
+
+export const renameProject = async (
+  projectId: string,
+  name: string
+): Promise<void> => {
+  requireUid();
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.length > 120) {
+    throw new Error('Project title must be between 1 and 120 characters.');
+  }
+
+  const docRef = doc(db, 'projects', projectId);
+  await updateDoc(docRef, {
+    name: trimmed,
+    updatedAt: Timestamp.now(),
+  });
+};
+
+export const deleteProject = async (projectId: string): Promise<void> => {
+  const uid = requireUid();
+  const folderRef = ref(storage, `${uid}/${projectId}`);
+  try {
+    const { items } = await listAll(folderRef);
+    await Promise.all(items.map((item) => deleteObject(item)));
+  } catch (err) {
+    console.warn('Could not clean up project storage folder:', err);
+  }
+
+  const docRef = doc(db, 'projects', projectId);
+  await deleteDoc(docRef);
+};
+
+export const fetchProjectContent = async (
+  projectId: string
+): Promise<string | undefined> => {
+  requireUid();
+  const docRef = doc(db, 'projects', projectId);
+  const docSnap = await getDoc(docRef);
+  if (docSnap.exists()) {
+    return (docSnap.data()?.content as string) ?? '';
+  }
+  return undefined;
+};
+
+export const fetchProjectDetails = async (
+  projectId: string
+): Promise<ProjectDetails | null> => {
+  requireUid();
+  const docRef = doc(db, 'projects', projectId);
+  const docSnap = await getDoc(docRef);
+  if (!docSnap.exists()) {
+    return null;
+  }
+
+  const data = docSnap.data();
+  return {
+    id: docSnap.id,
+    name: (data?.name as string) || 'Untitled Project',
+    content: (data?.content as string) || '',
+    createdAt: toDateSafe(data?.createdAt),
+    updatedAt: toDateSafe(data?.updatedAt ?? data?.createdAt),
   };
+};
 
-
-/*Function to get latex code from a particular project */
-export const fetchProjectContent = async (projectId:string) => {
-    try {
-      const docRef = doc(db, `${auth.currentUser?.uid}`, projectId); // Create a reference to the project document
-      const docSnap = await getDoc(docRef); // Get the document snapshot
-      if (docSnap.exists()) {
-        return docSnap.data()?.content as string;
-      } else {
-        console.log('No such document!');
-      }
-    } catch (error) {
-      console.error('Error fetching project: ', error);
-    }
-  };
-
-  /*Save project content(latex code) into firestore.*/
-export const saveProjectContent=async({projectId,content}:{projectId:string,content:string})=>{
-    try {
-      const docRef = doc(db, `${auth.currentUser?.uid}`, projectId); // Create a reference to the document
-      await updateDoc(docRef, {
-        content:content, // Update the 'content' field
-      });
-      console.log('Project content updated successfully!');
-    } catch (error) {
-      console.error('Error updating project content: ', error);
-    }
-  };
-
-
-
-
-
-  
+export const saveProjectContent = async ({
+  projectId,
+  content,
+}: {
+  projectId: string;
+  content: string;
+}): Promise<void> => {
+  requireUid();
+  const docRef = doc(db, 'projects', projectId);
+  await updateDoc(docRef, {
+    content,
+    updatedAt: Timestamp.now(),
+  });
+};

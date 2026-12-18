@@ -1,0 +1,103 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: projects
+    // Document ID: {projectId} (auto-generated or client-supplied ID)
+    // Fields:
+    //   - name: string (required, trimmed/non-empty, size >= 1 && <= 120) - Document title
+    //   - ownerId: string (required, immutable, must equal request.auth.uid) - Owner Firebase UID
+    //   - content: string (required, size <= 500000) - LaTeX source content
+    //   - createdAt: timestamp (required, immutable) - Creation timestamp
+    //   - updatedAt: timestamp (required) - Last modification timestamp
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document via ownerId
+    function isDocOwner() {
+      return isAuthenticated() && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Validate that the document contains all required fields
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    // Validate that immutable fields are not modified on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    // Validate the schema, types, and field bounds for a project document
+    function isValidProject(data) {
+      let allowedFields = ['name', 'ownerId', 'content', 'createdAt', 'updatedAt'];
+      return hasOnlyAllowedFields(data, allowedFields) &&
+             hasRequiredFields(data, allowedFields) &&
+             data.name is string &&
+             data.name.trim().size() >= 1 &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.ownerId is string &&
+             data.ownerId.size() >= 1 &&
+             data.ownerId.size() <= 128 &&
+             data.content is string &&
+             data.content.size() <= 500000 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /projects/{projectId} {
+      // Only the authenticated owner may read or list their own project documents
+      allow get, list: if isDocOwner();
+
+      // Authenticated users may create projects only with their own UID and valid schema
+      allow create: if isAuthenticated() &&
+                       isValidProject(request.resource.data) &&
+                       request.resource.data.ownerId == request.auth.uid;
+
+      // Only the owner may update, preserving ownerId/createdAt and passing full schema validation
+      allow update: if isDocOwner() &&
+                       isValidProject(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['ownerId', 'createdAt']) &&
+                       request.resource.data.ownerId == resource.data.ownerId &&
+                       request.resource.data.createdAt == resource.data.createdAt;
+
+      // Only the owner may delete their project document
+      allow delete: if isDocOwner();
+    }
+
+    // Default deny all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
