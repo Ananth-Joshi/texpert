@@ -62,9 +62,9 @@ To run TeXpert using Docker, follow these steps:
 
 
 ## Screenshots
-![Screenshot from 2024-08-12 01-20-12](https://github.com/user-attachments/assets/0dd3b1f3-01d0-44c9-90bd-a3611840e2e9)
-![image](https://github.com/user-attachments/assets/5d05f63c-35d7-4174-b8b2-bf777500f18a)
-![Screenshot from 2024-08-12 01-19-42](https://github.com/user-attachments/assets/e27d0479-d300-4a3a-9b77-5bac8934b47e)
+![Screenshot from 2024-08-12 01-20-12](https://github.com/user-attachments/assets/ed266ae7-daf1-4f88-bbc6-b324d3ee2e0f)
+![image](https://github.com/user-attachments/assets/fb6f6c53-95e1-4d9d-890b-feebc0c9f73a)
+![Screenshot from 2024-08-12 01-19-42](https://github.com/user-attachments/assets/5fa95a12-d924-4065-b211-7127967dbb14)
 
 ## Demo
 https://github.com/user-attachments/assets/6572b202-511e-49fd-b8a7-c802189f2aa1
